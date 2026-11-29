@@ -19,8 +19,13 @@ import (
 
 // setupTestDB gives each test its own seeded database in a temp folder and
 // points the shared db variable at it.
+
 func setupTestDB(t *testing.T) {
 	t.Helper()
+
+	t.Setenv("NOT_MY_KEY", "jwks-project3-unit-test-key")
+
+	authRateLimiter = &RateLimiter{}
 
 	path := filepath.Join(t.TempDir(), dbFileName)
 	if err := setupDatabase(path); err != nil {

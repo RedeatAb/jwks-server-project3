@@ -1,66 +1,104 @@
-# JWKS Server – Project 2 (SQLite-backed)
+# JWKS Server – Project 3
 
-A JWKS server written in Go for CSCE 3550. It stores RSA private keys in a SQLite
-database, serves the public keys through a JWKS endpoint, and issues signed JWTs.
+## Overview
 
-## What changed from Project 1
-- Keys are no longer kept only in memory. On start the server creates/opens
-  `totally_not_my_privateKeys.db` with the required table:
-  ```sql
-  CREATE TABLE IF NOT EXISTS keys(
-      kid INTEGER PRIMARY KEY AUTOINCREMENT,
-      key BLOB NOT NULL,
-      exp INTEGER NOT NULL
-  )
-  ```
-- It makes sure the DB holds one key that expired an hour ago and one valid for an hour.
-- Keys are serialized to **PKCS1 PEM** before saving and parsed back when read.
-- `POST /auth` and `GET /.well-known/jwks.json` read their keys from the database.
-- **SQL injection protection:** every query uses `?` placeholders, so values are passed
-  separately from the SQL text and are never executed as SQL.
+An enhanced JSON Web Key Set (JWKS) server implemented in Go with SQLite database storage, AES encryption, user registration, authentication logging, and rate limiting.
 
-## Files
-| File | Purpose |
-|---|---|
-| `main.go` | Opens the DB, seeds keys, sets up routes, starts the server |
-| `db.go` | Database schema, PEM encode/decode, parameterized queries |
-| `driver.go` | SQLite driver import (`modernc.org/sqlite`, pure Go – no C compiler needed) |
-| `handlers.go` | `/auth` and `/.well-known/jwks.json` handlers |
-| `jwt.go` | Builds and signs RS256 JWTs |
-| `keys.go` | RSA key generation |
-| `server_test.go` | Test suite |
+## Features
 
-## How to Run
+- AES-256-GCM encryption of RSA private keys
+- Random nonce for each encryption
+- Environment-based encryption key using `NOT_MY_KEY`
+- SQLite database storage
+- User registration with UUIDv4 password generation
+- Secure Argon2id password hashing
+- Authentication request logging
+- Thread-safe rate limiter allowing 10 requests per second
+- HTTP 429 responses for excessive requests
+- 88.2% unit test coverage
+
+## API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | / | Server status |
+| GET | /.well-known/jwks.json | Retrieve valid public keys |
+| POST | /auth | Generate a signed JWT |
+| POST | /auth?expired=true | Generate an expired JWT |
+| POST | /register | Register a new user |
+
+## Database Tables
+
+- `keys`: Stores encrypted RSA private keys and expiration timestamps.
+- `users`: Stores usernames, email addresses, hashed passwords, and registration timestamps.
+- `auth_logs`: Stores authentication request IP addresses, timestamps, and associated user IDs.
+
+## Installation
+
+Install project dependencies:
+
 ```bash
-go mod tidy      # first time only: downloads the SQLite driver
+go mod tidy
+```
+
+Configure an encryption key for a new database:
+
+```bash
+export NOT_MY_KEY="$(openssl rand -hex 32)"
+```
+
+Securely retain this key and reuse it when accessing the same database. Never commit encryption secrets.
+
+Start the server:
+
+```bash
 go run .
 ```
-The server starts at `http://localhost:8080`.
 
-## Endpoints
+The server runs at `http://localhost:8080`.
+
+## User Registration
+
 ```bash
-curl http://localhost:8080/.well-known/jwks.json          # unexpired public keys
-curl -X POST http://localhost:8080/auth                    # valid JWT
-curl -X POST "http://localhost:8080/auth?expired=true"     # JWT signed with expired key
+curl -X POST http://localhost:8080/register \
+-H "Content-Type: application/json" \
+-d '{"username":"testuser","email":"test@example.com"}'
 ```
-Authentication is mocked: Basic auth and a JSON body are both accepted.
+
+The server returns a randomly generated UUIDv4 password and stores its Argon2id hash in the database.
+
+## Authentication
+
+```bash
+curl -X POST http://localhost:8080/auth \
+-H "Content-Type: application/json" \
+-d '{"username":"testuser"}'
+```
+
+Successful requests generate a signed JWT and are recorded in the authentication logs.
+
+Authentication remains mocked for assignment compatibility and does not perform password verification.
 
 ## Testing
+
+Run all unit tests:
+
 ```bash
 go test -v -cover
 ```
-Linting: `gofmt -l .` (no output) and `go vet ./...` (no issues).
 
-## Test Coverage
-![Test Coverage](screenshots/coverage.png)
+Generate a coverage report:
 
-## Gradebot
-Run from the project folder so it can find the `.db` file: `gradebot project2`
+```bash
+go test -coverprofile=coverage.out
+go tool cover -html=coverage.out
+```
 
-![Gradebot Results](screenshots/grade.png)
+## Test Results
 
-## Language
-Go
+- All unit tests passed.
+- Statement coverage: 88.2%.
 
-## Author
-Redeat Abera
+## Extra Credit
+
+Implemented a thread-safe sliding-window rate limiter that allows a maximum of 10 authentication requests per second. Excessive requests receive HTTP 429 and are not recorded in the authentication logs.

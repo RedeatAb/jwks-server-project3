@@ -28,7 +28,6 @@ type JWKS struct {
 func toJWK(keyPair *KeyPair) JWK {
 	publicKey := keyPair.PrivateKey.PublicKey
 
-	// Convert RSA modulus and exponent to Base64 URL encoding.
 	n := base64.RawURLEncoding.EncodeToString(publicKey.N.Bytes())
 	e := base64.RawURLEncoding.EncodeToString(
 		big.NewInt(int64(publicKey.E)).Bytes(),
@@ -44,15 +43,13 @@ func toJWK(keyPair *KeyPair) JWK {
 	}
 }
 
-// jwksHandler returns the public keys of all non-expired keys in the DB.
+// jwksHandler returns the public keys of all non-expired keys.
 func jwksHandler(w http.ResponseWriter, r *http.Request) {
-	// Only allow GET requests.
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	// Read every unexpired key from the database.
 	validKeys, err := getValidKeys(db)
 	if err != nil {
 		http.Error(w, "Failed to read keys", http.StatusInternalServerError)
@@ -71,34 +68,51 @@ func jwksHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// authHandler creates and returns a JWT signed with a key from the DB.
-// Authentication is mocked: Basic auth or a JSON body are both accepted.
+// authHandler creates and returns a signed JWT.
+// Authentication is mocked for assignment compatibility.
 func authHandler(w http.ResponseWriter, r *http.Request) {
-	// The assignment requires POST /auth.
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	// Check whether ?expired is present.
+	// Rate limiter: maximum 10 requests per second.
+	if !authRateLimiter.Allow() {
+		w.Header().Set("Retry-After", "1")
+		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
+		return
+	}
+
 	expired := r.URL.Query().Has("expired")
 
-	// Read an expired or unexpired key from the database.
 	keyPair, err := getKey(db, expired)
+
 	if errors.Is(err, sql.ErrNoRows) {
 		http.Error(w, "No matching key found", http.StatusNotFound)
 		return
 	}
+
 	if err != nil {
 		http.Error(w, "Failed to read key", http.StatusInternalServerError)
 		return
 	}
 
 	token, err := createJWT(keyPair, expired)
+
 	if err != nil {
 		http.Error(
 			w,
 			"Failed to create JWT",
+			http.StatusInternalServerError,
+		)
+		return
+	}
+
+	// Log only successful authentication requests.
+	if err := logAuthRequest(r); err != nil {
+		http.Error(
+			w,
+			"Failed to log authentication request",
 			http.StatusInternalServerError,
 		)
 		return

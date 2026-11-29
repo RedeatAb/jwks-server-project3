@@ -24,6 +24,7 @@ func setupDatabase(path string) error {
 }
 
 // setupRoutes creates the HTTP routes used by the server.
+
 func setupRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
 
@@ -33,6 +34,7 @@ func setupRoutes() *http.ServeMux {
 
 	mux.HandleFunc("/.well-known/jwks.json", jwksHandler)
 	mux.HandleFunc("/auth", authHandler)
+	mux.HandleFunc("/register", registerHandler)
 
 	return mux
 }
